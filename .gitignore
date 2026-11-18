@@ -5,3 +5,5 @@ tools/password.txt
 tools/cad/
 __pycache__/
 tools/inputs/
+# Working sheets with the maker's prices (Excel, CSV and the script that builds them): kept on this computer only.
+sheets/
