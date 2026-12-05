@@ -7,3 +7,8 @@ __pycache__/
 tools/inputs/
 # Working sheets with the maker's prices (Excel, CSV and the script that builds them): kept on this computer only.
 sheets/
+
+# reference/: the Akurati brand workspace (was the vajra folder: designs, CAD, Odoo shop scripts and backups, custom
+# orders, guides, logo, naming, image tools). It sits here so all of Akurati is in one folder, but it is reference only:
+# never committed, so it is never published and never touches the live site. Back it up separately.
+reference/

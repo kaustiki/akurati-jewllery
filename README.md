@@ -2,6 +2,11 @@
 
 A small static website for Akurati Fine Jewellery, served by GitHub Pages.
 
+This folder is all of Akurati in one place. The website is the git repo (kaustiki/akurati-jewllery, public; the
+site is https://kaustiki.github.io/akurati-jewllery/). `reference/` holds the brand workspace that used to be the
+`vajra` folder (designs, CAD, the Odoo shop and its scripts, custom orders, guides, logo, naming, the image tools;
+see `reference/README.md`). It is git-ignored: never committed, never published, never part of the site.
+
 - **Costs and prices**: what each design costs to make and what to sell it for, worked out from the day's gold
   rate. The numbers are encrypted (`data/costs.enc.json`, AES-256-GCM, key from a password with PBKDF2) and only
   open in the browser with the password.
