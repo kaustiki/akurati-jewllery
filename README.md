@@ -69,6 +69,17 @@ charged (59.5 for 14K) ÷ 99.5, at the rate the bar was bought at.
 
 `ref` is the maker's delivery code, `extra` holds any later charge (GST, hallmark), `quoted` is the maker's quote
 total for comparison, and `photo` (a picture of the finished piece) goes inside the locked data like the CAD.
+For 22K work the making is often paid in gold: give `"labour_touch": 8` in place of `labour_per_g`, and
+`"karat": "22K"`.
+
+## Customer orders and the shop list
+
+A customer's own order (not one of the designs) goes in `"orders"` in `tools/costs.json`, with `name`, `kind`,
+`what`, `design_image`, `design_caption` and a `final` as above. It is shown under "Customer orders", with its cost
+but no selling price.
+
+"Not priced yet" shows the designs that are in the Odoo shop now. A design the shop no longer shows has
+`"shop": false`: it is kept, folded under "No longer in the shop". Remove the flag to bring it back.
 
 `tools/costs.json` and `tools/password.txt` are git-ignored: nothing in this repo holds cost prices in plain text,
 and the password is the only key. Keep it somewhere safe; without it the cost data can't be opened.

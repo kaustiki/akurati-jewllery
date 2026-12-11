@@ -83,13 +83,15 @@ def inline_images(data):
             return path
         kind = 'jpeg' if path.lower().endswith(('.jpg', '.jpeg')) else 'png'
         return f'data:image/{kind};base64,' + base64.b64encode((HERE / path).read_bytes()).decode()
-    for d in data['designs']:
+    for d in data['designs'] + data.get('orders', []):   # orders: customer orders, outside the design list
         q = d.get('quote')
         if q and q.get('cad_image'):
             q['cad_image'] = inline(q['cad_image'])
         f = d.get('final')
         if f and f.get('photo'):
             f['photo'] = inline(f['photo'])
+        if d.get('design_image'):
+            d['design_image'] = inline(d['design_image'])
     for x in data.get('inputs', []):
         if x.get('image'):
             x['image'] = inline(x['image'])

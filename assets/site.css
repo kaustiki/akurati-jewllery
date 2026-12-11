@@ -83,6 +83,9 @@ button.link{background:none;border:0;padding:0;color:var(--crimson);text-decorat
 .pics figcaption{font-size:13px;color:var(--muted);margin-top:3px}
 .pics figure.made{grid-column:1/-1}   /* the finished piece, full width under the design and the CAD */
 .fnote{margin:8px 0 0}
+.retired{margin-top:22px}
+.retired summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:15px}
+.retired .grid{margin-top:14px;opacity:.75}
 .cad-img,.input-img{cursor:zoom-in}
 table.ct{width:100%;border-collapse:collapse;font-size:15px}
 table.ct td{padding:8px 6px;border-bottom:1px solid var(--line2);vertical-align:top}
