@@ -51,5 +51,24 @@ A rate typed on the page stays on that device only. To put it in the locked data
 `rate14` is the 14K price per gram on the bill. `g` (gold weight) and `ct` (carats, in the order of `stones`) are
 only needed when the bill's weights differ from the quote. A rate typed on a device wins over this one there.
 
+## Recording the final bill (the piece is delivered)
+
+When the maker's account for a delivered piece is in, give the design a `"final"` (next to its `quote`) with what
+was actually billed. Its card then shows the bill in place of the quote's estimate; only the selling price still
+follows today's gold rate. The maker is paid for gold in 99.5 bar gold: net weight (without the diamonds) × the touch
+charged (59.5 for 14K) ÷ 99.5, at the rate the bar was bought at.
+
+```
+"final": {"date": "2026-12-11", "ref": "SL-100", "gross_g": 4.0, "net_g": 3.8, "touch": 59.5,
+          "rate995": 12000, "gold_date": "2026-11-21", "labour_per_g": 1000, "cad": 0,
+          "stones": [{"what": "Diamonds", "ct": 1.0, "amount": 9000}],
+          "igi": 500, "igi_how": "", "courier": 75, "courier_how": "",
+          "extra": [{"what": "Maker's GST", "how": "", "amount": 0}],
+          "quoted": 50000, "quoted_date": "2026-11-17", "note": "", "photo": "inputs/<file>.jpg"}
+```
+
+`ref` is the maker's delivery code, `extra` holds any later charge (GST, hallmark), `quoted` is the maker's quote
+total for comparison, and `photo` (a picture of the finished piece) goes inside the locked data like the CAD.
+
 `tools/costs.json` and `tools/password.txt` are git-ignored: nothing in this repo holds cost prices in plain text,
 and the password is the only key. Keep it somewhere safe; without it the cost data can't be opened.

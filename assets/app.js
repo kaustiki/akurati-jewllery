@@ -414,8 +414,8 @@ function render() {
     + `<b>${registered ? 'GST-registered' : 'Not GST-registered'}</b>`
     + (changed() ? ' <span class="badge changed">changed on this device</span>' : '');
   const ds = S.data.designs;
-  $('#quoted').innerHTML = ds.filter(d => d.quote).map(card).join('');
-  const waiting = ds.filter(d => !d.quote);
+  $('#quoted').innerHTML = ds.filter(d => d.quote || d.final).map(d => (d.final ? finalCard(d) : card(d))).join('');
+  const waiting = ds.filter(d => !d.quote && !d.final);
   $('#n-waiting').textContent = `${waiting.length} designs`;
   $('#waiting').innerHTML = waiting.map(d => `
     <article class="dcard"><img src="img/designs/${esc(d.slug)}.jpg" alt="${esc(d.name)}" loading="lazy">
@@ -446,6 +446,63 @@ function card(d) {
         <table class="ct"><tbody>${rows}
           <tr class="sum"><td>${reg ? 'Cost price, before GST' : "Cost price, with the maker's GST"}</td><td>${inr(c.total)}</td></tr>${todayRow}
         </tbody></table>
+        <div class="pricebox">
+          <div class="pb tag"><b>${inr(p.tag)}</b><span>${reg ? `selling price, with ${rateTxt(S.set.gst)} GST` : 'selling price · no GST, not registered'}</span></div>
+          <div class="pb"><b>${inr(p.profit)}</b><span>profit · ${pct(p.share)} of the ${reg ? 'price before GST' : 'selling price'}</span></div>
+        </div>
+      </div>
+    </div>
+  </article>`;
+}
+
+// ---------------------------------------------------------------- the maker's final bill
+// Once a piece is delivered and the maker's account is in, d.final holds what was actually billed, and its card shows
+// that in place of the quote's estimate (no device's CAD or gold-rate change applies to it). The maker is paid for
+// gold in 99.5 bar gold: the net weight (without the diamonds) × the touch charged (59.5 for 14K) ÷ 99.5, at the
+// rate the bar was bought at. GST and hallmark appear only if the bill has them. The selling price still follows
+// today's gold rate.
+function finalOf(d, today = false) {
+  const f = d.final, pure = f.net_g * f.touch / 99.5;
+  const r = today ? S.rate24 / 0.999 * 0.995 : f.rate995;   // ₹ per gram of 99.5 gold
+  const lines = whole([
+    ['14K gold', `${f.net_g} g without the diamonds × ${f.touch}% = ${+pure.toFixed(3)} g of 99.5 gold × ${inr(r)} per gram, `
+      + (today ? "today's rate" : `bought ${dayTxt(f.gold_date)}`), pure * r],
+    ...f.stones.map(s => [s.what, `${s.ct} ct as billed, ${inr(s.amount / s.ct)} per carat`, s.amount]),
+    ['Labour', `${f.net_g} g × ${inr(f.labour_per_g)} per gram`, f.net_g * f.labour_per_g],
+    ['CAD design', f.cad ? 'one time' : 'not charged', f.cad],
+    ['IGI certificate', f.igi_how || '', f.igi],
+    ...(f.courier ? [['Courier', f.courier_how || '', f.courier]] : []),
+    ...(f.extra || []).map(x => [x.what, x.how || '', x.amount]),   // e.g. a GST or hallmark bill that comes later
+  ]);
+  return { lines, total: sum(lines) };
+}
+
+function finalCard(d) {
+  const f = d.final, q = d.quote || {}, reg = S.set.registered;
+  const c = finalOf(d), now = finalOf(d, true), p = priceOf(now.total, c.total);
+  const rows = c.lines.map(([what, how, amt]) => `
+    <tr><td><div class="what">${esc(what)}</div>${how ? `<div class="how">${esc(how)}</div>` : ''}</td><td>${inr(amt)}</td></tr>`).join('');
+  const sub = [`${d.type}, ${(q.pieces ?? f.pieces) === 2 ? 'a pair' : 'one piece'}`, d.collection, d.code,
+    q.maker_code && `maker's code ${q.maker_code}`, f.ref && `delivered as ${f.ref}`, `${f.gross_g} g`].filter(Boolean);
+  const note = (f.quoted ? `The maker quoted ${inr(f.quoted)} on ${dayTxt(f.quoted_date)}. ` : '') + (f.note || '');
+  return `
+  <article class="qcard">
+    <div class="qhead">
+      <h3>${esc(d.name)} <span class="badge booked">Final bill ${esc(dayTxt(f.date))}</span></h3>
+      <div class="sub">${sub.map(s => `<span>${esc(s)}</span>`).join(' · ')}</div>
+    </div>
+    <div class="qgrid">
+      <div class="pics">
+        <figure><img src="img/designs/${esc(d.slug)}.jpg" alt="${esc(d.name)}"><figcaption>Our design</figcaption></figure>
+        ${q.cad_image ? `<figure><img class="cad-img" src="${q.cad_image}" alt="Maker's CAD drawing of ${esc(d.name)}"><figcaption>Maker's CAD (tap to enlarge)</figcaption></figure>` : ''}
+        ${f.photo ? `<figure class="made"><img class="cad-img" src="${f.photo}" alt="The finished ${esc(d.name)}"><figcaption>The finished piece (tap to enlarge)</figcaption></figure>` : ''}
+      </div>
+      <div>
+        <table class="ct"><tbody>${rows}
+          <tr class="sum"><td>Cost price, as billed</td><td>${inr(c.total)}</td></tr>
+          <tr class="today"><td>The same piece at today's gold rate: the selling price is marked up from this</td><td>${inr(now.total)}</td></tr>
+        </tbody></table>
+        ${note ? `<p class="small fnote">${esc(note)}</p>` : ''}
         <div class="pricebox">
           <div class="pb tag"><b>${inr(p.tag)}</b><span>${reg ? `selling price, with ${rateTxt(S.set.gst)} GST` : 'selling price · no GST, not registered'}</span></div>
           <div class="pb"><b>${inr(p.profit)}</b><span>profit · ${pct(p.share)} of the ${reg ? 'price before GST' : 'selling price'}</span></div>

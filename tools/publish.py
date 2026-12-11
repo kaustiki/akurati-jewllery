@@ -76,7 +76,8 @@ def thumbs(designs):
 
 
 def inline_images(data):
-    """CAD drawings and the maker's sheets (Inputs tab) go inside the locked data, so they stay private too."""
+    """CAD drawings, photos of the finished pieces and the maker's sheets (Inputs tab) go inside the locked data,
+    so they stay private too."""
     def inline(path):
         if path.startswith('data:'):
             return path
@@ -86,6 +87,9 @@ def inline_images(data):
         q = d.get('quote')
         if q and q.get('cad_image'):
             q['cad_image'] = inline(q['cad_image'])
+        f = d.get('final')
+        if f and f.get('photo'):
+            f['photo'] = inline(f['photo'])
     for x in data.get('inputs', []):
         if x.get('image'):
             x['image'] = inline(x['image'])
