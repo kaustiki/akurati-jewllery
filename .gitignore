@@ -12,3 +12,4 @@ sheets/
 # orders, guides, logo, naming, image tools). It sits here so all of Akurati is in one folder, but it is reference only:
 # never committed, so it is never published and never touches the live site. Back it up separately.
 reference/
+docs/
