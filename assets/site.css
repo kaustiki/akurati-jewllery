@@ -127,6 +127,71 @@ table.rates th{text-align:left;font-size:13.5px;color:var(--muted);font-weight:6
 table.rates th:last-child{text-align:right}
 .input p.small{margin:10px 0 0}
 
+/* products: the figures behind a card */
+.stock{margin:-6px 0 20px;color:var(--muted)}
+.stock b{color:var(--ink)}
+.qcard{scroll-margin-top:130px}
+.desc{margin:-4px 0 14px;font-size:14.5px;color:var(--muted)}
+.badge.stock{background:#E3EEDB;color:#3D5A2A}
+.badge.sold{background:var(--rose);color:var(--crimson)}
+.zoomer{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;border-radius:8px}
+.pics > a,.pics .facts{grid-column:1/-1}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:4px 0 0;font-size:14px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.how.note{font-style:italic}
+table.stones{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 2px}
+table.stones th{text-align:left;font-weight:600;color:var(--muted);padding:2px 4px;border-bottom:1px solid var(--line2)}
+table.stones td{padding:3px 4px;border-bottom:1px dotted var(--line2);font-weight:400;text-align:left;white-space:normal}
+table.stones tr.q td{color:var(--muted)}
+table.stones tr.b td{font-weight:700}
+.pricebox.one{grid-template-columns:1fr}
+img[data-img]{background:#EFE8DA;min-height:60px}
+img[data-img][src]{min-height:0}
+img.broken{visibility:hidden}
+
+/* vendor and sales: the workbook's tables */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 16px}
+.tile{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;box-shadow:var(--shadow)}
+.tile b{display:block;font-size:24px;font-variant-numeric:tabular-nums;line-height:1.25}
+.tile span{font-size:13.5px;color:var(--muted)}
+.tile:first-child{background:var(--rose);border-color:#E4C3C3}
+.tile:first-child b{color:var(--crimson)}
+.key{margin:0 0 12px}
+.key summary{cursor:pointer;font-weight:600;color:var(--crimson)}
+.key dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:4px 14px;margin:10px 0 0;font-size:14px;
+  background:var(--paper);border:1px solid var(--line2);border-radius:8px;padding:12px}
+.key dt{font-weight:600}
+.key dd{margin:0;color:var(--muted)}
+.tablewrap{overflow-x:auto;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+table.sheet{border-collapse:collapse;font-size:14px;width:100%}
+table.sheet th{background:#FBF3DF;text-align:left;font-weight:600;font-size:13px;padding:8px;border-bottom:1px solid var(--line);vertical-align:bottom;line-height:1.25;min-width:70px}
+table.sheet td{padding:7px 8px;border-bottom:1px solid var(--line2);vertical-align:top}
+table.sheet td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.sheet td.wide{min-width:240px}
+table.sheet td.fill{background:#FFF6BF}
+table.sheet tr:last-child td{border-bottom:0}
+.tofill{color:#8A6D00;font-style:italic;font-size:13px}
+.check{max-width:560px}
+.check h3{margin:0 0 8px;font-size:20px}
+
+/* pictures */
+.pick{display:flex;align-items:center;gap:8px;font-weight:600}
+.pick select{font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;max-width:72vw}
+.pgroup{font-size:22px;margin:22px 0 10px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.pcard{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+.pcard .zoomer{border-radius:0;background:#F2ECE0}
+.pcard img{width:100%;aspect-ratio:1;object-fit:contain;display:block}
+.pcard figcaption{padding:8px 10px 10px;font-size:14px;line-height:1.35}
+.pcard figcaption span{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.pcard figcaption .note{font-style:italic}
+
+/* guide: the workbook's own figures */
+.info h2{margin:0 0 4px}
+.info h3{font-size:20px;margin:20px 0 8px}
+table.info-t td.k{font-weight:600;white-space:nowrap}
+
 /* CAD zoom */
 dialog.zoom{border:0;padding:0;background:transparent;max-width:96vw}
 dialog.zoom::backdrop{background:rgba(0,0,0,.75)}
@@ -137,6 +202,7 @@ dialog.zoom img{max-width:96vw;max-height:90vh;display:block;background:#fff;bor
   .markup{grid-column:1/-1}
   .qgrid{grid-template-columns:1fr}
   .pics{max-width:480px}
+  .controls .settings{grid-column:1/-1}
 }
 @media (max-width:560px){
   .brand{font-size:22px}

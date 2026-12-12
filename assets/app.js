@@ -1,29 +1,45 @@
-// Akurati costing site.
-// Tab 1 shows nothing until the password decrypts data/costs.enc.json (made by tools/publish.py:
-// PBKDF2-SHA256 -> AES-256-GCM). Tab 2 is static HTML in index.html. Tab 3 (Inputs: the maker's quotes and
-// rate sheets) comes from the same locked file, so the one password opens both.
+// Akurati site: a locked view of the accounts workbook (docs/Akurati accounts.xlsx, kept on the owner's computer).
+// tools/publish.py reads the workbook and locks it: data/site.enc.json holds the figures and data/img/<name>.bin each
+// picture (12-byte IV + AES-GCM of a JPEG). One password opens both (PBKDF2-SHA256 -> AES-256-GCM).
+// The page only shows the workbook. The gold rate and the markup can be tried out on the Products tab; nothing typed
+// is saved, and a reload goes back to the workbook's figures. Any lasting change is made in the workbook and published.
+// The guide tab is static HTML in index.html; the workbook's own gold and diamond figures are added to it once unlocked.
 'use strict';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const inr = n => (n < 0 ? '-₹' : '₹') + Math.abs(Math.round(n)).toLocaleString('en-IN');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = x => Math.round(x * 100) + '%';
-const rateTxt = x => +(x * 100).toFixed(2) + '%';   // a tax rate keeps its decimals: 1.5%, not 2%
-const store = {   // per-device conveniences only; the page works without them
+const g3 = x => (+x).toFixed(3);
+const num = x => typeof x === 'number' && isFinite(x);
+const dayTxt = iso => iso ? new Date(iso + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const store = {   // only the remembered password lives on the device
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
+const S = { data: null, key: null, rate: 0, markup: 1.5, pics: '' };
 
 // ---------------------------------------------------------------- tabs
+const TABS = ['products', 'vendor', 'sales', 'pictures', 'guide'];
+const OLD = { costs: 'products', inputs: 'pictures' };   // links to the old tabs still land somewhere sensible
 const LOCK_TEXT = {   // the password form moves into whichever private tab is open
-  costs: ['Cost prices are private', 'Enter the password to see what each design costs to make and what to sell it for.'],
-  inputs: ["The maker's inputs are private", "Enter the password to see the maker's quotes and rate sheets."],
+  products: ['Cost prices are private', 'Enter the password to see what each piece cost and the price to quote.'],
+  vendor: ["The maker's account is private", 'Enter the password to see the gold bought and used, the bills and the payments.'],
+  sales: ['Sales are private', 'Enter the password to see what was sold, to whom, and the profit.'],
+  pictures: ['The pictures are private', "Enter the password to see the maker's drawings, quotes, bills and photos."],
 };
 
+function tabOf(hash) {
+  const h = hash.replace(/^#/, '');
+  if (h.startsWith('p-')) return 'products';
+  const t = OLD[h] || h;
+  return TABS.includes(t) ? t : 'products';
+}
+
 function showTab() {
-  const tab = ['guide', 'inputs'].find(t => location.hash === '#' + t) || 'costs';
+  const tab = tabOf(location.hash);
   $$('[data-tab]').forEach(a => a.setAttribute('aria-selected', a.dataset.tab === tab));
   $$('.tab-panel').forEach(p => { p.hidden = p.id !== tab; });
   if (LOCK_TEXT[tab]) {
@@ -31,43 +47,72 @@ function showTab() {
     $('#' + tab).prepend(lock);
     [$('h1', lock).textContent, $('p', lock).textContent] = LOCK_TEXT[tab];
   }
+  const card = location.hash.startsWith('#p-') && document.getElementById(location.hash.slice(1));
+  if (card) card.scrollIntoView({ block: 'start' }); else scrollTo(0, 0);
 }
-addEventListener('hashchange', () => { showTab(); scrollTo(0, 0); });
+addEventListener('hashchange', showTab);
 showTab();
 
-// ---------------------------------------------------------------- picture zoom (CAD drawings, the maker's sheets)
-document.addEventListener('click', e => {
-  const img = e.target.closest('.cad-img, .input-img');
-  if (!img) return;
-  $('#zoom img').src = img.src;
-  $('#zoom').showModal();
+// ---------------------------------------------------------------- pictures: locked one by one, fetched when shown
+const urls = new Map();
+function imgURL(id) {
+  if (!urls.has(id)) {
+    urls.set(id, (async () => {
+      const r = await fetch(`data/img/${id}.bin`);
+      if (!r.ok) throw new Error(id);
+      const buf = await r.arrayBuffer();
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, S.key, buf.slice(12));
+      return URL.createObjectURL(new Blob([plain], { type: 'image/jpeg' }));
+    })());
+    urls.get(id).catch(() => urls.delete(id));
+  }
+  return urls.get(id);
+}
+const seen = new IntersectionObserver(entries => entries.forEach(e => {
+  if (!e.isIntersecting) return;
+  seen.unobserve(e.target);
+  imgURL(e.target.dataset.img).then(u => { e.target.src = u; }, () => e.target.classList.add('broken'));
+}), { rootMargin: '600px 0px' });
+const pic = (id, alt) => id ? `<img data-img="${esc(id)}" alt="${esc(alt)}">` : '';
+const hydrate = (root = document) => $$('img[data-img]:not([src])', root).forEach(i => seen.observe(i));
+
+document.addEventListener('click', async e => {
+  const z = e.target.closest('[data-full]');
+  if (z) {                              // a picture or an "Open picture" link: show it big
+    e.preventDefault();
+    const dlg = $('#zoom'), img = $('img', dlg);
+    img.removeAttribute('src');
+    dlg.showModal();
+    try { img.src = await imgURL(z.dataset.full); } catch { dlg.close(); }
+    return;
+  }
+  const p = e.target.closest('[data-pics]');
+  if (p) {                              // "Pictures (5)" on a product: open the Pictures tab on that product
+    S.pics = S.data.pictures.find(x => x.product.startsWith(p.dataset.pics + ' '))?.product || '';
+    renderPictures();
+  }
 });
 $('#zoom').addEventListener('click', e => e.currentTarget.close());
 
 // ---------------------------------------------------------------- unlock
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-async function decrypt(file, password) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: b64(file.salt), iterations: file.iter },
-    base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(file.iv) }, key, b64(file.data));
-  return JSON.parse(new TextDecoder().decode(plain));
-}
-
 async function unlock(password, remember) {
   const msg = $('#lock-msg');
   msg.textContent = 'Unlocking…';
   let file;
   try {
-    file = await (await fetch('data/costs.enc.json', { cache: 'no-cache' })).json();
+    file = await (await fetch('data/site.enc.json', { cache: 'no-cache' })).json();
   } catch {
     msg.textContent = 'Could not load the data. Open the site through its web address, not as a file.';
     return;
   }
   try {
-    S.data = await decrypt(file, password);
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    S.key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(file.salt), iterations: file.iter },
+      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(file.iv) }, S.key, b64(file.data));
+    S.data = JSON.parse(new TextDecoder().decode(plain));
   } catch {
     msg.textContent = 'That password is not right.';
     store.del('akurati-pw');
@@ -76,10 +121,9 @@ async function unlock(password, remember) {
   if (remember) store.set('akurati-pw', password);
   msg.textContent = '';
   $('#lock').hidden = true;
-  $('#app').hidden = false;
-  $('#inputs-app').hidden = false;
+  $$('.locked-app').forEach(el => { el.hidden = false; });
   start();
-  renderInputs();
+  showTab();
 }
 
 $('#lock').addEventListener('submit', e => {
@@ -89,467 +133,231 @@ $('#lock').addEventListener('submit', e => {
 const saved = store.get('akurati-pw');
 if (saved) unlock(saved, true);
 
-// ---------------------------------------------------------------- state and maths
-const S = { data: null, rate24: 0, markup: 1.5, set: null, cad: {}, cadEdit: null, bought: {}, buyEdit: null };
-
-const rate14 = () => S.rate24 / 0.999 * S.data.gold.maker_purity;   // 14K per gram, as the maker bills it
-const sum = lines => lines.reduce((a, l) => a + l[2], 0);
-const whole = lines => lines.map(([what, how, amt, key]) => [what, how, Math.round(amt), key]);   // whole rupees, so a bill adds up
-const design = code => S.data.designs.find(d => d.code === code);
-const cadOf = d => S.cad[d.code] ?? d.quote.cad_charge;   // this device's CAD charge for a design, else the maker's
-const boughtOf = d => S.bought[d.code] ?? d.quote.bought ?? null;   // this device's booking, else the locked bill's
-const pad = n => String(n).padStart(2, '0');
-const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const dayTxt = iso => new Date(iso + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-
-// Two gold rates. Until a piece is bought, its gold is costed at today's rate (the box at the top). Once bought,
-// the booking (typed on the page, or quote.bought in the locked data) holds date, rate14 (14K ₹ per gram as
-// billed), and g / ct when the bill's weights differ from the quote. The cost then uses that booking; the selling
-// price still follows today's rate (today = true: the same piece at today's rate).
-// Not GST-registered: the maker's GST can't be claimed back, so it is part of the cost, and the price carries no GST.
-// Registered: the maker's GST comes back as input credit, so cost is before GST and GST is added to the price.
-function costOf(d, today = false) {
-  const q = d.quote, b = boughtOf(d) || {}, booked = !today && !!b.rate14, cad = cadOf(d);
-  const g = b.g ?? q.gold.g, r = booked ? b.rate14 : rate14(), { gst, hallmark, registered } = S.set;
-  const bill = whole([
-    ['14K gold', `${g} g × ${inr(r)} per gram, ${booked ? `booked ${dayTxt(b.date)}` : "today's rate"}`, g * r, 'gold'],
-    ...q.stones.map((s, i) => {
-      const ct = b.ct?.[i] ?? s.ct;
-      return [s.what, `${s.count} stones · ${ct} ct × ${inr(s.rate)} per carat`, ct * s.rate];
-    }),
-    ['Labour', `${g} g × ${inr(q.labour_per_g)} per gram`, g * q.labour_per_g],
-    ['CAD design', cad === q.cad_charge ? 'one time' : `one time · maker's quote ${inr(q.cad_charge)}`, cad, 'cad'],
-    ['IGI certificate', '', q.igi],
-  ]);
-  const lines = whole([
-    ...bill,
-    ...(registered ? [] : [["Maker's GST", `${rateTxt(gst)} of the maker's bill, ${inr(sum(bill))}`, sum(bill) * gst]]),
-    ['BIS hallmark + HUID', `${q.pieces} × ${inr(hallmark)}`, q.pieces * hallmark],
-  ]);
-  return { lines, total: sum(lines) };
-}
-
-// The price is marked up from the cost at today's rate; profit is what is left after what was (or will be) paid.
-function priceOf(todayCost, paidCost = todayCost) {
-  const gst = S.set.registered ? S.set.gst : 0;
-  const tag = Math.round(todayCost * S.markup * (1 + gst) / 100) * 100;   // price tag, rounded to ₹100
-  const profit = tag / (1 + gst) - paidCost;
-  return { tag, profit, share: profit / (tag / (1 + gst)) };
-}
-
-// ---------------------------------------------------------------- CAD charge per design
-// The maker's one-time fee for a design's CAD. It can be changed on a device (to 0 for a repeat order, once the CAD
-// is paid), behind Change + a confirm like the tax settings; the maker's amount stays one tap away.
-function loadCad() {
-  try { S.cad = JSON.parse(store.get('akurati-cad') || '{}') || {}; } catch { S.cad = {}; }
-}
-
-function cadHow(d, how) {
-  if (S.cadEdit === d.code) return `
-    <form class="cad-form" data-code="${esc(d.code)}" autocomplete="off">
-      <input type="text" inputmode="numeric" value="${cadOf(d)}" aria-label="CAD charge for ${esc(d.name)}, ₹">
-      <button type="submit">Save</button>
-      <button type="button" class="ghost cad-cancel">Cancel</button>
-      <button type="button" class="ghost cad-reset">Maker's ${inr(d.quote.cad_charge)}</button>
-      <p class="lock-msg cad-msg" role="alert"></p>
-    </form>`;
-  const own = S.cad[d.code] !== undefined;
-  return `<div class="how">${esc(how)}${own ? ' <span class="badge changed">changed on this device</span>' : ''}
-    · <button type="button" class="link cad-edit" data-code="${esc(d.code)}">Change</button></div>`;
-}
-
-function initCad() {
-  $('#app').addEventListener('click', e => {
-    const t = e.target;
-    if (t.matches('.cad-edit')) {
-      const d = design(t.dataset.code);
-      if (!confirm(`Change the CAD charge for ${d.name}?\nOnly this device changes. Set it to 0 for a repeat order, once the CAD is paid.`)) return;
-      S.cadEdit = d.code;
-      render();
-      $('.cad-form input').focus();
-    } else if (t.matches('.cad-cancel')) {
-      S.cadEdit = null;
-      render();
-    } else if (t.matches('.cad-reset')) {
-      const f = t.closest('.cad-form');
-      f.querySelector('input').value = design(f.dataset.code).quote.cad_charge;   // still needs Save
-    }
-  });
-  $('#app').addEventListener('submit', e => {
-    if (!e.target.matches('.cad-form')) return;
-    e.preventDefault();
-    const f = e.target, d = design(f.dataset.code), raw = f.querySelector('input').value.replace(/[₹,\s]/g, '');
-    const v = raw === '' ? NaN : Number(raw);
-    if (!(v >= 0 && v <= 50000)) { f.querySelector('.cad-msg').textContent = 'Type the CAD charge in rupees, 0 to 50,000.'; return; }
-    if (v === d.quote.cad_charge) delete S.cad[d.code];
-    else S.cad[d.code] = v;
-    if (Object.keys(S.cad).length) store.set('akurati-cad', JSON.stringify(S.cad));
-    else store.del('akurati-cad');
-    S.cadEdit = null;
-    render();
-  });
-}
-
-// ---------------------------------------------------------------- 14K rate paid per design
-// When the gold is bought, the 14K rate per gram actually paid is typed on the gold line (Change + confirm + Save),
-// like the CAD charge, and kept on this device (localStorage akurati-bought {code: {date, rate14, g?, ct?}}).
-// The cost and profit use it; the selling price still follows today's rate.
-const rateLink = `<a class="small" href="https://www.goodreturns.in/gold-rates/" target="_blank" rel="noopener">Check today's rate</a>`;
-
-function loadBought() {
-  try { S.bought = JSON.parse(store.get('akurati-bought') || '{}') || {}; } catch { S.bought = {}; }
-}
-
-function saveBought() {
-  if (Object.keys(S.bought).length) store.set('akurati-bought', JSON.stringify(S.bought));
-  else store.del('akurati-bought');
-}
-
-function goldHow(d, how) {
-  if (S.buyEdit === d.code) return `
-    <form class="buy-form" data-code="${esc(d.code)}" autocomplete="off">
-      <input type="text" inputmode="decimal" value="${boughtOf(d)?.rate14 ?? Math.round(rate14())}"
-        aria-label="14K gold rate paid for ${esc(d.name)}, ₹ per gram"> <span>₹ per gram of 14K</span>
-      <button type="submit">Save</button>
-      <button type="button" class="ghost buy-cancel">Cancel</button>
-      ${S.bought[d.code] ? `<button type="button" class="ghost buy-clear">${d.quote.bought ? 'Back to the locked bill' : "Back to today's rate"}</button>` : ''}
-      <p class="lock-msg buy-msg" role="alert"></p>
-    </form>`;
-  return `<div class="how">${esc(how)} · <button type="button" class="link buy-edit" data-code="${esc(d.code)}">Change</button>
-    · ${rateLink}</div>`;
-}
-
-function initBought() {
-  $('#app').addEventListener('click', e => {
-    const t = e.target;
-    if (t.matches('.buy-edit')) {
-      const d = design(t.dataset.code);
-      if (!confirm(`Change the 14K gold rate for ${d.name}?\nType the rate per gram you paid. The cost and profit use it; `
-        + "the selling price still follows today's rate. Only this device changes.")) return;
-      S.buyEdit = d.code;
-      render();
-      $('.buy-form input').focus();
-    } else if (t.matches('.buy-cancel')) {
-      S.buyEdit = null;
-      render();
-    } else if (t.matches('.buy-clear')) {
-      delete S.bought[t.closest('.buy-form').dataset.code];
-      saveBought();
-      S.buyEdit = null;
-      render();
-    }
-  });
-  $('#app').addEventListener('submit', e => {
-    if (!e.target.matches('.buy-form')) return;
-    e.preventDefault();
-    const f = e.target, d = design(f.dataset.code), raw = f.querySelector('input').value.replace(/[₹,\s]/g, '');
-    const v = raw === '' ? NaN : Number(raw);
-    if (!(v >= 1500 && v <= 35000)) {
-      f.querySelector('.buy-msg').textContent = v > 35000 ? 'That looks like the price for 10 grams. Type the price for 1 gram of 14K.'
-        : 'Type the 14K rate in rupees per gram.';
-      return;
-    }
-    const { rate24, ...b } = boughtOf(d) || {};   // weights from a locked bill stay; the old 24K field is gone
-    S.bought[d.code] = { ...b, date: b.date || todayISO(), rate14: v };
-    saveBought();
-    S.buyEdit = null;
-    render();
-  });
-}
-
-// ---------------------------------------------------------------- today's gold rate
-// Each device remembers the last rate typed and the day it was typed, so an old rate can't pass for today's.
-// Only a per-gram rate is taken: the 10 g price (as IBJA and many sites show it) is refused, not divided.
-function rateNote(err = '') {
-  const el = $('#rate-note'), stale = S.rateDay !== todayISO();
-  el.hidden = !err && !stale;
-  el.innerHTML = err ? esc(err)
-    : `${S.rateDay ? `This rate is from ${dayTxt(S.rateDay)}.` : 'This rate is from an earlier day.'} Type today's rate. `
-      + '<button type="button" class="link" id="rate-keep">It is still today\'s rate</button>';
-}
-
-function setRate(v) {
-  S.rate24 = v;
-  S.rateDay = todayISO();
-  store.set('akurati-rate24', v);
-  store.set('akurati-rate24-day', S.rateDay);
-  rateNote();
-  render();
-}
-
-function initRate() {
-  const rate = $('#rate24'), ok = v => v >= 3000 && v <= 50000;
-  rate.value = S.rate24;
-  rate.addEventListener('input', () => { const v = Number(rate.value); if (ok(v)) setRate(v); });
-  rate.addEventListener('change', () => {
-    const v = Number(rate.value);
-    if (!ok(v)) rateNote(v > 50000 ? 'That looks like the price for 10 grams. Type the price for 1 gram.'
-      : 'That is too low for 24K gold per gram. Check the number.');
-  });
-  $('#rate-note').addEventListener('click', e => { if (e.target.id === 'rate-keep') setRate(S.rate24); });
-  rateNote();
-}
-
-// ---------------------------------------------------------------- tax settings
-// GST rate, hallmark fee and GST registration. Defaults come from the locked data; a change made on the page stays
-// on this device only. Editing takes "Change", a confirm, then "Save", so a stray tap can't move every price.
-const SETTINGS = { gst: 'akurati-gst', hallmark: 'akurati-hallmark', registered: 'akurati-registered' };
-const defaults = () => ({ gst: S.data.gst, hallmark: S.data.hallmark, registered: !!S.data.gst_registered });
-const changed = () => Object.keys(SETTINGS).some(k => store.get(SETTINGS[k]) !== null);
-
-function loadSettings() {
-  const d = defaults(), get = k => store.get(SETTINGS[k]);
-  S.set = {
-    gst: get('gst') === null ? d.gst : Number(get('gst')),
-    hallmark: get('hallmark') === null ? d.hallmark : Number(get('hallmark')),
-    registered: get('registered') === null ? d.registered : get('registered') === '1',
-  };
-}
-
-function saveSettings(set) {
-  const d = defaults();
-  S.set = set;
-  for (const k of Object.keys(SETTINGS)) {
-    if (set[k] === d[k]) store.del(SETTINGS[k]);
-    else store.set(SETTINGS[k], k === 'registered' ? (set[k] ? '1' : '0') : set[k]);
-  }
-}
-
-function fillSettings(set) {
-  $('#set-gst').value = +(set.gst * 100).toFixed(2);
-  $('#set-hm').value = set.hallmark;
-  $('#set-reg').checked = set.registered;
-  $('#set-msg').textContent = '';
-}
-
-function closeSettings() {
-  $('#set-form').hidden = true;
-  $('#set-edit').hidden = false;
-}
-
-function initSettings() {
-  $('#set-edit').addEventListener('click', () => {
-    if (!confirm('Change the GST rate, hallmark fee or GST registration?\nEvery price on this device changes with them.')) return;
-    fillSettings(S.set);
-    $('#set-form').hidden = false;
-    $('#set-edit').hidden = true;
-    $('#set-gst').focus();
-  });
-  $('#set-cancel').addEventListener('click', closeSettings);
-  $('#set-reset').addEventListener('click', () => fillSettings(defaults()));   // still needs Save
-  $('#set-form').addEventListener('submit', e => {
-    e.preventDefault();
-    const num = s => (s.trim() === '' ? NaN : Number(s.replace(/[%₹,\s]/g, '')));
-    const gst = num($('#set-gst').value), hallmark = num($('#set-hm').value);
-    if (!(gst >= 0 && gst <= 28)) { $('#set-msg').textContent = 'GST rate should be a number from 0 to 28.'; return; }
-    if (!(hallmark >= 0 && hallmark <= 2000)) { $('#set-msg').textContent = 'Hallmark fee should be a number of rupees, 0 to 2,000.'; return; }
-    saveSettings({ gst: gst / 100, hallmark, registered: $('#set-reg').checked });
-    closeSettings();
-    render();
-  });
-}
-
-// ---------------------------------------------------------------- render
 function start() {
-  const typed = Number(store.get('akurati-rate24'));
-  S.rate24 = typed || S.data.gold.rate24;
-  S.rateDay = typed ? store.get('akurati-rate24-day') : S.data.gold.date;   // null: typed before days were kept
-  S.markup = Number(store.get('akurati-markup')) || S.data.markup;
-  loadSettings();
-  loadCad();
-  loadBought();
+  S.rate = S.data.settings.rate995;
+  S.markup = S.data.settings.markup;
+  renderProducts();
+  renderVendor();
+  renderSales();
+  renderPictures();
+  renderInfo();
+  hydrate();
+}
+
+// ---------------------------------------------------------------- tab 1: products
+const byId = id => S.data.products.find(p => p.id === id);
+const isMade = p => num(p.cost);
+const karat = p => (p.touch === 59.5 ? '14K' : p.touch === 92 ? '22K' : `${p.touch}%`);
+
+// The price follows today's gold rate: the piece's cost with its gold at today's rate (what it would cost to make
+// again), × the markup, + GST if registered, rounded to ₹100. The profit is against what it really cost.
+function quote(p) {
+  const s = S.data.settings, gst = s.registered ? s.gst : 0;
+  const rk = S.rate * p.touch / 99.5;
+  const today = p.cost + p.net * (rk - p.rate_g);
+  const marked = today * S.markup;
+  const price = Math.round(marked * (1 + gst) / 100) * 100;
+  const base = price / (1 + gst), profit = base - p.cost;
+  return { rk, today, marked, price, profit, margin: base ? profit / base : 0, gst };
+}
+
+function renderProducts() {
+  const all = S.data.products, made = all.filter(isMade), waiting = all.filter(p => !isMade(p));
+  const lo = Math.min(1.2, S.markup), hi = Math.max(2.5, S.markup);
   $('#app').innerHTML = `
   <section class="panel controls">
     <div class="rate">
-      <label for="rate24">Today's 24K gold rate, ₹ per gram</label>
-      <input id="rate24" type="number" inputmode="decimal" min="3000" max="50000" step="1">
-      ${rateLink}
-      <p id="rate-note" class="rate-note" role="status" hidden></p>
+      <label for="r995">Today's pure gold rate (99.5%), ₹ a gram</label>
+      <input id="r995" type="number" inputmode="decimal" min="1000" max="99999" step="1">
+      <span class="small">The rate the maker uses. <a href="https://www.goodreturns.in/gold-rates/" target="_blank" rel="noopener">Check today's rate</a></span>
     </div>
-    <div class="chip key"><b id="c-14"></b><span>14K gold per gram today: the selling price follows this</span></div>
+    <div class="rate">
+      <label for="r24">or the 24K rate, ₹ a gram</label>
+      <input id="r24" type="number" inputmode="decimal" min="1000" max="99999" step="1">
+      <span class="small">The news and goodreturns give 24K. 24K × 0.996 = 99.5%.</span>
+    </div>
     <div class="markup">
       <label for="markup">Markup</label>
-      <input id="markup" type="range" min="1.2" max="2.5" step="0.05">
+      <input id="markup" type="range" min="${lo}" max="${hi}" step="0.05">
       <output id="markup-out"></output>
     </div>
     <div class="settings">
-      <p id="set-view"></p>
-      <button type="button" class="ghost" id="set-edit">Change</button>
+      <p id="whatif"></p>
+      <button type="button" class="ghost" id="reset" hidden>Back to the workbook's figures</button>
     </div>
-    <form id="set-form" class="set-form" autocomplete="off" hidden>
-      <label>GST rate, %<input id="set-gst" type="text" inputmode="decimal"></label>
-      <label>BIS hallmark + HUID, ₹ per piece<input id="set-hm" type="text" inputmode="decimal"></label>
-      <label class="check"><input id="set-reg" type="checkbox"> Akurati is GST-registered</label>
-      <p class="small note">Not registered: the maker's GST is part of the cost, and the selling price has no GST.
-        Registered: the maker's GST comes back to you, and GST is added to the selling price.</p>
-      <div class="set-btns">
-        <button type="submit">Save</button>
-        <button type="button" class="ghost" id="set-cancel">Cancel</button>
-        <button type="button" class="ghost" id="set-reset">Back to defaults</button>
-      </div>
-      <p id="set-msg" class="lock-msg" role="alert"></p>
-    </form>
   </section>
-  <div id="quoted"></div>
-  <div id="orders-wrap" hidden><div class="section-h"><h2>Customer orders</h2><p id="n-orders"></p></div><div id="orders"></div></div>
-  <div class="section-h"><h2>Not priced yet</h2><p id="n-waiting"></p></div>
-  <div id="waiting" class="grid"></div>
-  <details id="retired" class="retired" hidden><summary></summary><div class="grid"></div></details>
-  <div class="foot-note"><button type="button" class="ghost" id="relock">Lock this device</button></div>`;
+  <p class="stock" id="stock"></p>
+  ${made.map(productCard).join('')}
+  <div class="section-h"><h2>Not made yet</h2><p>${waiting.length} designs in the shop</p></div>
+  <div class="grid">${waiting.map(tile).join('')}</div>
+  <div class="foot-note"><span class="small">From the workbook saved ${esc(S.data.saved)}.</span>
+    <button type="button" class="ghost" id="relock">Lock this device</button></div>`;
 
-  initRate();
-  const m = $('#markup');
-  m.value = S.markup;
-  m.addEventListener('input', () => { S.markup = Number(m.value); store.set('akurati-markup', S.markup); render(); });
+  const setRate = v => { if (v >= 1000) { S.rate = v; update(); } };
+  $('#r995').addEventListener('input', e => setRate(Number(e.target.value)));
+  $('#r24').addEventListener('input', e => setRate(Number(e.target.value) * 0.995 / 0.999));
+  $('#markup').addEventListener('input', e => { S.markup = Number(e.target.value); update(); });
+  $('#reset').addEventListener('click', () => { S.rate = S.data.settings.rate995; S.markup = S.data.settings.markup; update(true); });
   $('#relock').addEventListener('click', () => { store.del('akurati-pw'); location.reload(); });
-  initSettings();
-  initCad();
-  initBought();
-  render();
+  update(true);
 }
 
-function render() {
-  const { gst, hallmark, registered } = S.set;
-  $('#c-14').textContent = inr(rate14());
+function update(all = false) {
+  const s = S.data.settings, changed = Math.round(S.rate) !== Math.round(s.rate995) || S.markup !== s.markup;
+  if (all || document.activeElement !== $('#r995')) $('#r995').value = Math.round(S.rate);
+  if (all || document.activeElement !== $('#r24')) $('#r24').value = Math.round(S.rate * 0.999 / 0.995);
+  $('#markup').value = S.markup;
   $('#markup-out').textContent = `×${S.markup.toFixed(2)} · ${Math.round((S.markup - 1) * 100)}% on cost`;
-  $('#set-view').innerHTML = `GST <b>${rateTxt(gst)}</b> · Hallmark <b>${inr(hallmark)}</b> per piece · `
-    + `<b>${registered ? 'GST-registered' : 'Not GST-registered'}</b>`
-    + (changed() ? ' <span class="badge changed">changed on this device</span>' : '');
-  const ds = S.data.designs;
-  $('#quoted').innerHTML = ds.filter(d => d.quote || d.final).map(d => (d.final ? finalCard(d) : card(d))).join('');
-  const orders = S.data.orders || [];
-  $('#orders-wrap').hidden = !orders.length;
-  $('#n-orders').textContent = `${orders.length} ${orders.length === 1 ? 'order' : 'orders'}`;
-  $('#orders').innerHTML = orders.map(finalCard).join('');
-  // Not priced yet: the designs in the shop now ("shop": false marks one the shop no longer shows; those stay,
-  // folded away below, so a design can come back)
-  const tile = d => `
-    <article class="dcard"><img src="img/designs/${esc(d.slug)}.jpg" alt="${esc(d.name)}" loading="lazy">
-      <div><h3>${esc(d.name)}</h3><span class="badge waiting">Waiting for price</span></div></article>`;
-  const waiting = ds.filter(d => !d.quote && !d.final), inShop = waiting.filter(d => d.shop !== false);
-  const gone = waiting.filter(d => d.shop === false);
-  $('#n-waiting').textContent = `${inShop.length} designs in the shop`;
-  $('#waiting').innerHTML = inShop.map(tile).join('');
-  $('#retired').hidden = !gone.length;
-  $('#retired summary').textContent = `No longer in the shop: ${gone.length} designs`;
-  $('#retired .grid').innerHTML = gone.map(tile).join('');
+  $('#whatif').innerHTML = `14K gold today: <b>${inr(S.rate * 59.5 / 99.5)}</b> a gram · 22K: <b>${inr(S.rate * 92 / 99.5)}</b> a gram.<br>
+    <span class="small">${changed ? '<b>Trying out other figures.</b> ' : ''}The workbook says ${inr(s.rate995)} on
+    ${dayTxt(s.rate_date)} and ×${(+s.markup).toFixed(2)}, ${s.registered ? 'GST-registered' : 'not GST-registered (no GST in the price)'}.
+    Changes here are only for checking: nothing is saved.</span>`;
+  $('#reset').hidden = !changed;
+  $$('[data-price]').forEach(el => { el.innerHTML = priceBox(byId(el.dataset.price)); });
+  const stock = S.data.products.filter(p => p.status === 'In stock'), sold = S.data.products.filter(p => p.status === 'Sold');
+  const cost = stock.reduce((a, p) => a + p.cost, 0), worth = stock.reduce((a, p) => a + quote(p).price, 0);
+  $('#stock').innerHTML = `<b>In stock: ${stock.length} pieces</b>, cost ${inr(cost)}; at these figures they would sell for
+    <b>${inr(worth)}</b> (profit ${inr(worth - cost)}). Sold: ${sold.length}.`;
 }
 
-function card(d) {
-  const q = d.quote, b = boughtOf(d), reg = S.set.registered;
-  const c = costOf(d), now = b ? costOf(d, true) : c, p = priceOf(now.total, c.total);
-  const rows = c.lines.map(([what, how, amt, key]) => `
-    <tr><td><div class="what">${esc(what)}</div>${key === 'cad' ? cadHow(d, how) : key === 'gold' ? goldHow(d, how)
-      : how ? `<div class="how">${esc(how)}</div>` : ''}</td><td>${inr(amt)}</td></tr>`).join('');
-  const todayRow = b ? `
-    <tr class="today"><td>The same piece at today's gold rate: the selling price is marked up from this</td><td>${inr(now.total)}</td></tr>` : '';
+function priceBox(p) {
+  if (p.status === 'Sold') return `<div class="pricebox one"><div class="pb"><b>Sold</b><span>See the <a href="#sales">Sales</a> tab</span></div></div>`;
+  const q = quote(p);
   return `
-  <article class="qcard">
-    <div class="qhead">
-      <h3>${esc(d.name)} <span class="badge${b ? ' booked' : ''}">${b ? `Gold booked ${esc(dayTxt(b.date))}` : 'Gold not booked yet'}</span></h3>
-      <div class="sub">${[`${d.type}, ${q.pieces === 2 ? 'a pair' : 'one piece'}`, d.collection, d.code, `maker's code ${q.maker_code}`]
-        .map(s => `<span>${esc(s)}</span>`).join(' · ')}</div>
+    <div class="pricebox">
+      <div class="pb tag"><b>${inr(q.price)}</b><span>price to quote${q.gst ? `, with ${pct(q.gst)} GST` : ' · no GST'}</span></div>
+      <div class="pb"><b>${inr(q.profit)}</b><span>profit · ${pct(q.margin)} of the price</span></div>
     </div>
+    <p class="small fnote">Made today, with ${karat(p)} gold at ${inr(q.rk)} a gram, it would cost ${inr(q.today)}.
+      × ${S.markup.toFixed(2)} markup = ${inr(q.marked)}${q.gst ? ` + GST` : ''}, rounded to ₹100.</p>`;
+}
+
+function productCard(p) {
+  const n = p.notes || {}, note = k => (n[k] ? `<div class="how note">${esc(n[k])}</div>` : '');
+  const nPics = S.data.pictures.filter(x => x.product.startsWith(p.id + ' ')).length;
+  const billed = p.stones.find(s => s.billed), quoted = p.stones.filter(s => !s.billed);
+  const row = (what, how, amt, extra = '') => `<tr><td><div class="what">${what}</div>${how ? `<div class="how">${how}</div>` : ''}${extra}</td><td>${inr(amt)}</td></tr>`;
+  const others = [['Design (CAD)', p.cad, 'cad'], ['Certificate (IGI)', p.igi, 'igi'], ['Courier', p.courier, 'courier'],
+    ['Hallmark and other', p.other, 'other']].filter(([, v, k]) => num(v) && (v || n[k]));
+  const stoneRows = p.stones.length ? `
+    <table class="stones"><thead><tr><th>Diamonds</th><th>How many</th><th>Carats</th><th>₹ per carat</th><th>Cost</th></tr></thead><tbody>
+      ${p.stones.map(s => `<tr class="${s.billed ? 'b' : 'q'}"><td>${esc(s.what)}</td><td>${s.count ?? ''}</td>
+        <td>${num(s.ct) ? s.ct.toFixed(2) : ''}</td><td>${num(s.rate) ? inr(s.rate) : ''}</td><td>${num(s.amount) ? inr(s.amount) : ''}</td></tr>`).join('')}
+    </tbody></table>` : '';
+  return `
+  <article class="qcard" id="p-${esc(p.id)}">
+    <div class="qhead">
+      <h3>${esc(p.name)} <span class="badge ${p.status === 'Sold' ? 'sold' : 'stock'}">${esc(p.status)}</span></h3>
+      <div class="sub"><span>${esc(p.id)}</span></div>
+    </div>
+    <p class="desc">${esc(p.desc)}</p>
     <div class="qgrid">
       <div class="pics">
-        <figure><img src="img/designs/${esc(d.slug)}.jpg" alt="${esc(d.name)}"><figcaption>Our design</figcaption></figure>
-        <figure><img class="cad-img" src="${q.cad_image}" alt="Maker's CAD drawing of ${esc(d.name)}"><figcaption>Maker's CAD (tap to enlarge)</figcaption></figure>
+        <figure class="made"><button type="button" class="zoomer" data-full="${esc(p.img)}">${pic(p.img, p.name)}</button></figure>
+        ${nPics ? `<a class="small" href="#pictures" data-pics="${esc(p.id)}">All its pictures (${nPics}): drawings, quote, photos</a>` : ''}
+        <dl class="facts">
+          <dt>Weight of piece</dt><dd>${g3(p.gross)} g</dd>
+          <dt>Gold weight</dt><dd>${g3(p.net)} g</dd>
+          <dt>Gold % charged</dt><dd>${p.touch}% (${karat(p)})</dd>
+          <dt>Pure gold used</dt><dd>${g3(p.pure)} g</dd>
+        </dl>
       </div>
       <div>
-        <table class="ct"><tbody>${rows}
-          <tr class="sum"><td>${reg ? 'Cost price, before GST' : "Cost price, with the maker's GST"}</td><td>${inr(c.total)}</td></tr>${todayRow}
+        <table class="ct"><tbody>
+          ${row(`${karat(p)} gold`, `${g3(p.net)} g × ${inr(p.rate_g)} a gram (${g3(p.pure)} g of pure gold at ${inr(p.bar ?? S.rate)})`, p.gold, note('bar') + note('touch'))}
+          ${row('Diamonds', billed ? `${billed.ct} ct as billed, ${inr(billed.rate)} a carat` : quoted.some(s => num(s.amount)) ? 'as quoted' : 'none', p.dia, stoneRows)}
+          ${row('Making', `${g3(p.net)} g × ${inr(p.labour_g)} a gram`, p.labour, note('labour_g'))}
+          ${others.map(([what, v, k]) => row(what, '', v, note(k))).join('')}
+          <tr class="sum"><td>Total cost</td><td>${inr(p.cost)}</td></tr>
         </tbody></table>
-        <div class="pricebox">
-          <div class="pb tag"><b>${inr(p.tag)}</b><span>${reg ? `selling price, with ${rateTxt(S.set.gst)} GST` : 'selling price · no GST, not registered'}</span></div>
-          <div class="pb"><b>${inr(p.profit)}</b><span>profit · ${pct(p.share)} of the ${reg ? 'price before GST' : 'selling price'}</span></div>
-        </div>
+        <div data-price="${esc(p.id)}"></div>
       </div>
     </div>
   </article>`;
 }
 
-// ---------------------------------------------------------------- the maker's final bill
-// Once a piece is delivered and the maker's account is in, d.final holds what was actually billed, and its card shows
-// that in place of the quote's estimate (no device's CAD or gold-rate change applies to it). The maker is paid for
-// gold in 99.5 bar gold: the net weight (without the diamonds) × the touch charged (59.5 for 14K) ÷ 99.5, at the
-// rate the bar was bought at. Making can be charged in rupees per gram (labour_per_g) or in gold, as a touch
-// (labour_touch, as on 22K work). GST and hallmark appear only if the bill has them. The selling price still follows
-// today's gold rate. A customer order (S.data.orders) has the same "final" but no selling price: that is agreed
-// with the customer.
-function finalOf(d, today = false) {
-  const f = d.final, pure = f.net_g * f.touch / 99.5, r = today ? S.rate24 / 0.999 * 0.995 : f.rate995;   // ₹ per g of 99.5
-  const rateHow = `× ${inr(r)} per gram, ${today ? "today's rate" : `bought ${dayTxt(f.gold_date)}`}`;
-  const inGold = (g, t) => `${g} g × ${t}% = ${+(g * t / 99.5).toFixed(3)} g of 99.5 gold ${rateHow}`;
-  const lines = whole([
-    [`${f.karat || '14K'} gold`, f.stones.length ? `${f.net_g} g without the diamonds × ${f.touch}% = `
-      + `${+pure.toFixed(3)} g of 99.5 gold ${rateHow}` : inGold(f.net_g, f.touch), pure * r],
-    ...f.stones.map(s => [s.what, `${s.ct} ct as billed, ${inr(s.amount / s.ct)} per carat`, s.amount]),
-    f.labour_touch ? ['Making, paid in gold', inGold(f.net_g, f.labour_touch), f.net_g * f.labour_touch / 99.5 * r]
-      : ['Labour', `${f.net_g} g × ${inr(f.labour_per_g)} per gram`, f.net_g * f.labour_per_g],
-    ...(f.cad !== undefined ? [['CAD design', f.cad ? 'one time' : 'not charged', f.cad]] : []),
-    ...(f.igi !== undefined ? [['IGI certificate', f.igi_how || '', f.igi]] : []),
-    ...(f.courier ? [['Courier', f.courier_how || '', f.courier]] : []),
-    ...(f.extra || []).map(x => [x.what, x.how || '', x.amount]),   // e.g. a GST or hallmark bill that comes later
-  ]);
-  return { lines, total: sum(lines) };
+function tile(p) {
+  return `<article class="dcard">${pic(p.img, p.name)}<div><h3>${esc(p.name)}</h3>
+    <span class="small">${esc(p.id)} · ${esc((p.desc || '').split(' · ')[0])}</span></div></article>`;
 }
 
-function finalCard(d) {
-  const f = d.final, q = d.quote || {}, reg = S.set.registered, order = !!d.kind;
-  const c = finalOf(d), now = finalOf(d, true), p = priceOf(now.total, c.total);
-  const rows = c.lines.map(([what, how, amt]) => `
-    <tr><td><div class="what">${esc(what)}</div>${how ? `<div class="how">${esc(how)}</div>` : ''}</td><td>${inr(amt)}</td></tr>`).join('');
-  const sub = (order ? [d.kind, d.what, `${f.gross_g} g`] : [`${d.type}, ${(q.pieces ?? f.pieces) === 2 ? 'a pair' : 'one piece'}`,
-    d.collection, d.code, q.maker_code && `maker's code ${q.maker_code}`, f.ref && `delivered as ${f.ref}`, `${f.gross_g} g`])
-    .filter(Boolean);
-  const note = (f.quoted ? `The maker ${order ? 'estimated' : 'quoted'} ${inr(f.quoted)} on ${dayTxt(f.quoted_date)}. ` : '')
-    + (f.note || '');
-  const design = d.design_image || `img/designs/${esc(d.slug)}.jpg`;
-  const price = order ? '' : `
-        <div class="pricebox">
-          <div class="pb tag"><b>${inr(p.tag)}</b><span>${reg ? `selling price, with ${rateTxt(S.set.gst)} GST` : 'selling price · no GST, not registered'}</span></div>
-          <div class="pb"><b>${inr(p.profit)}</b><span>profit · ${pct(p.share)} of the ${reg ? 'price before GST' : 'selling price'}</span></div>
-        </div>`;
+// ---------------------------------------------------------------- tabs 2 and 3: the maker's account, sales
+const tiles = list => `<div class="tiles">${list.map(([l, v]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
+
+function sheetTable(t, cls = '') {
+  const pidAt = t.head.indexOf('Product ID');
+  const td = (c, h, r) => {
+    let body = esc(c.t);
+    if (c.img) body = `<button type="button" class="link" data-full="${esc(c.img)}">${esc(c.t || 'Open')}</button>`;
+    else if (c.t && (h === 'Product ID' || h === 'Product') && pidAt >= 0 && byId(r[pidAt].t)) body = `<a href="#p-${esc(r[pidAt].t)}">${body}</a>`;
+    if (!c.t && c.fill) body = '<span class="tofill">to fill</span>';
+    const wide = c.t.length > 50 ? 'wide' : '';
+    return `<td class="${[c.n && 'num', c.fill && 'fill', wide].filter(Boolean).join(' ')}">${body}</td>`;
+  };
+  const key = (t.notes || []).map((n, i) => (n ? `<dt>${esc(t.head[i])}</dt><dd>${esc(n)}</dd>` : '')).join('');
   return `
-  <article class="qcard">
-    <div class="qhead">
-      <h3>${esc(d.name)} <span class="badge booked">Final bill ${esc(dayTxt(f.date))}</span></h3>
-      <div class="sub">${sub.map(s => `<span>${esc(s)}</span>`).join(' · ')}</div>
-    </div>
-    <div class="qgrid">
-      <div class="pics">
-        <figure><img${d.design_image ? ' class="cad-img"' : ''} src="${design}" alt="${esc(d.name)}"><figcaption>${esc(d.design_caption || 'Our design')}</figcaption></figure>
-        ${q.cad_image ? `<figure><img class="cad-img" src="${q.cad_image}" alt="Maker's CAD drawing of ${esc(d.name)}"><figcaption>Maker's CAD (tap to enlarge)</figcaption></figure>` : ''}
-        ${f.photo ? `<figure class="made"><img class="cad-img" src="${f.photo}" alt="The finished ${esc(d.name)}"><figcaption>The finished piece (tap to enlarge)</figcaption></figure>` : ''}
-      </div>
-      <div>
-        <table class="ct"><tbody>${rows}
-          <tr class="sum"><td>Cost price, as billed</td><td>${inr(c.total)}</td></tr>
-          <tr class="today"><td>The same piece at today's gold rate${order ? '' : ': the selling price is marked up from this'}</td><td>${inr(now.total)}</td></tr>
-        </tbody></table>
-        ${note ? `<p class="small fnote">${esc(note)}</p>` : ''}${price}
-      </div>
-    </div>
-  </article>`;
+    ${key ? `<details class="key"><summary>What the columns mean</summary><dl>${key}</dl></details>` : ''}
+    <div class="tablewrap"><table class="sheet ${cls}">
+      <thead><tr>${t.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+      <tbody>${t.rows.map(r => `<tr>${r.map((c, i) => td(c, t.head[i], r)).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
 }
 
-// ---------------------------------------------------------------- tab 3: the maker's inputs
-// Quotes and rate sheets as the maker sent them, newest first: a picture (inlined into the locked data by
-// tools/publish.py), or a table typed in when only the numbers were kept.
-function renderInputs() {
-  const items = [...(S.data.inputs || [])].sort((a, b) => b.date.localeCompare(a.date));
-  $('#inputs-app').innerHTML = items.length ? items.map(inputCard).join('') : '<p class="small">No inputs yet.</p>';
+function renderVendor() {
+  const v = S.data.vendor;
+  $('#vendor-app').innerHTML = `
+    <div class="section-h"><h2>Vendor and gold</h2><p>Our account with the maker: gold bought and used, bills, payments</p></div>
+    ${tiles(v.summary)}
+    ${sheetTable(v.table, 'vendor')}
+    <p class="small">Gold is counted in grams of pure (99.5%) gold bar, as the maker does. A yellow cell is still to fill in
+      the workbook. "Open picture" shows the bill or slip.</p>
+    ${v.check ? `<section class="panel check"><h3>${esc(v.check.title)}</h3><table class="ct"><tbody>
+      ${v.check.rows.map(([l, x]) => (x ? `<tr><td>${esc(l)}</td><td>${esc(x)}</td></tr>` : `<tr><td colspan="2" class="small">${esc(l)}</td></tr>`)).join('')}
+    </tbody></table></section>` : ''}`;
 }
 
-function inputCard(x) {
-  const day = new Date(x.date + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  const body = x.image ? `<img class="input-img" src="${x.image}" alt="${esc(x.title)}">` : `
-    <table class="ct rates"><thead><tr>${x.table.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
-      ${x.table.rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${inr(v)}</td></tr>`).join('')}</tbody></table>`;
-  return `
-  <article class="qcard input">
-    <div class="qhead"><h3>${esc(x.title)}</h3><div class="sub">${esc(x.from)} · ${esc(day)}</div></div>
-    ${body}
-    ${x.note ? `<p class="small">${esc(x.note)}</p>` : ''}
-  </article>`;
+function renderSales() {
+  const s = S.data.sales;
+  $('#sales-app').innerHTML = `
+    <div class="section-h"><h2>Sales</h2><p>One row for each piece sold</p></div>
+    ${tiles(s.summary)}
+    ${s.table.rows.length ? sheetTable(s.table, 'sales') : '<p>No sales yet.</p>'}
+    <p class="small">A yellow cell is still to fill in the workbook. The product's name opens it on the Products tab.</p>`;
+}
+
+// ---------------------------------------------------------------- tab 4: pictures, by product
+function renderPictures() {
+  const all = S.data.pictures, groups = [...new Set(all.map(p => p.product))];
+  if (!groups.includes(S.pics)) S.pics = '';
+  const show = S.pics ? [S.pics] : groups;
+  const fig = p => `
+    <figure class="pcard">
+      <button type="button" class="zoomer" data-full="${esc(p.full)}">${pic(p.thumb, p.what)}</button>
+      <figcaption><b>${esc(p.what)}</b><span>${esc(p.date)} · ${esc(p.by)}</span>${p.note ? `<span class="note">${esc(p.note)}</span>` : ''}</figcaption>
+    </figure>`;
+  $('#pictures-app').innerHTML = `
+    <div class="section-h"><h2>Pictures</h2>
+      <label class="pick">Show <select id="pic-pick"><option value="">All products (${all.length})</option>
+        ${groups.map(g => `<option value="${esc(g)}"${g === S.pics ? ' selected' : ''}>${esc(g)} (${all.filter(p => p.product === g).length})</option>`).join('')}
+      </select></label></div>
+    ${show.map(g => `<h3 class="pgroup">${esc(g)}</h3><div class="pgrid">${all.filter(p => p.product === g).map(fig).join('')}</div>`).join('')}
+    <p class="small">Tap a picture to see it full size.</p>`;
+  $('#pic-pick').addEventListener('change', e => { S.pics = e.target.value; renderPictures(); scrollTo(0, 0); });
+  hydrate($('#pictures-app'));
+}
+
+// ---------------------------------------------------------------- tab 5: the workbook's own figures, above the guide
+function renderInfo() {
+  $('#info-app').innerHTML = `
+    <section class="panel info">
+      <h2>Our own figures</h2>
+      <p class="small">From the accounts workbook. Shown only after unlocking; the picture guide below is for everyone.</p>
+      ${S.data.info.map(sec => {
+        const used = sec.rows.reduce((u, r) => { r.cells.forEach((c, i) => { if (c) u.add(i); }); return u; }, new Set());
+        const cols = [...used].sort((a, b) => a - b);
+        return `<h3>${esc(sec.title)}</h3><div class="tablewrap"><table class="sheet info-t"><tbody>
+          ${sec.rows.map(r => `<tr>${cols.map(i => (r.head ? `<th>${esc(r.cells[i])}</th>` : `<td class="${i === 0 ? 'k' : ''}">${esc(r.cells[i])}</td>`)).join('')}</tr>`).join('')}
+        </tbody></table></div>`;
+      }).join('')}
+    </section>`;
 }
