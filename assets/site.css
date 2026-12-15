@@ -42,7 +42,8 @@ button.ghost{background:transparent;color:var(--crimson)}
 
 /* gold rate + markup */
 .panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);margin-bottom:22px}
-.controls{display:grid;grid-template-columns:minmax(220px,260px) minmax(180px,220px) 1fr;gap:18px 26px;align-items:center}
+.controls{display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:18px 32px;align-items:center}
+.rate .small b{color:var(--ink)}
 .rate label,.markup label{font-weight:600;display:block;margin-bottom:4px}
 .rate input{font-size:22px;font-weight:600;margin-bottom:4px}
 .chip{border-radius:8px;padding:10px 12px;background:#FBF3DF;border:1px solid #E6CF98}
@@ -168,7 +169,11 @@ table.sheet{border-collapse:collapse;font-size:14px;width:100%}
 table.sheet th{background:#FBF3DF;text-align:left;font-weight:600;font-size:13px;padding:8px;border-bottom:1px solid var(--line);vertical-align:bottom;line-height:1.25;min-width:70px}
 table.sheet td{padding:7px 8px;border-bottom:1px solid var(--line2);vertical-align:top}
 table.sheet td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-table.sheet td.wide{min-width:240px}
+table.sheet td.wide{min-width:260px}
+table.sheet td:first-child{white-space:nowrap}
+table.sheet tbody tr:nth-child(even) td:not(.fill){background:#FBF8F1}
+table.sheet tbody tr:hover td:not(.fill){background:#F6EEDC}
+table.ct td[colspan]{white-space:normal;text-align:left;font-weight:400}
 table.sheet td.fill{background:#FFF6BF}
 table.sheet tr:last-child td{border-bottom:0}
 .tofill{color:#8A6D00;font-style:italic;font-size:13px}
@@ -198,7 +203,7 @@ dialog.zoom::backdrop{background:rgba(0,0,0,.75)}
 dialog.zoom img{max-width:96vw;max-height:90vh;display:block;background:#fff;border-radius:8px}
 
 @media (max-width:860px){
-  .controls{grid-template-columns:1fr 1fr}
+  .controls{grid-template-columns:1fr}
   .markup{grid-column:1/-1}
   .qgrid{grid-template-columns:1fr}
   .pics{max-width:480px}

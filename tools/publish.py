@@ -114,7 +114,7 @@ def show(cell):
         return 'Yes' if v else 'No'
     if isinstance(v, (int, float)):
         if '₹' in nf:
-            return ('-₹' if v < 0 and round(v) else '₹') + indian(v)
+            return ('-₹' if v < 0 and round(v) else '₹') + indian(abs(v))
         if '%' in nf:
             d = len(nf.split('.')[1].split('%')[0]) if '.' in nf else 0
             return f'{v * 100:.{d}f}%'

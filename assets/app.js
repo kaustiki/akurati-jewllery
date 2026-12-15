@@ -167,14 +167,10 @@ function renderProducts() {
   $('#app').innerHTML = `
   <section class="panel controls">
     <div class="rate">
-      <label for="r995">Today's pure gold rate (99.5%), ₹ a gram</label>
-      <input id="r995" type="number" inputmode="decimal" min="1000" max="99999" step="1">
-      <span class="small">The rate the maker uses. <a href="https://www.goodreturns.in/gold-rates/" target="_blank" rel="noopener">Check today's rate</a></span>
-    </div>
-    <div class="rate">
-      <label for="r24">or the 24K rate, ₹ a gram</label>
+      <label for="r24">Today's 24K gold rate, ₹ a gram</label>
       <input id="r24" type="number" inputmode="decimal" min="1000" max="99999" step="1">
-      <span class="small">The news and goodreturns give 24K. 24K × 0.996 = 99.5%.</span>
+      <span class="small">As in the news. <a href="https://www.goodreturns.in/gold-rates/" target="_blank" rel="noopener">Check today's rate</a>.
+        The maker's 99.5% bar works out to <b id="r995"></b> a gram.</span>
     </div>
     <div class="markup">
       <label for="markup">Markup</label>
@@ -194,7 +190,6 @@ function renderProducts() {
     <button type="button" class="ghost" id="relock">Lock this device</button></div>`;
 
   const setRate = v => { if (v >= 1000) { S.rate = v; update(); } };
-  $('#r995').addEventListener('input', e => setRate(Number(e.target.value)));
   $('#r24').addEventListener('input', e => setRate(Number(e.target.value) * 0.995 / 0.999));
   $('#markup').addEventListener('input', e => { S.markup = Number(e.target.value); update(); });
   $('#reset').addEventListener('click', () => { S.rate = S.data.settings.rate995; S.markup = S.data.settings.markup; update(true); });
@@ -204,12 +199,12 @@ function renderProducts() {
 
 function update(all = false) {
   const s = S.data.settings, changed = Math.round(S.rate) !== Math.round(s.rate995) || S.markup !== s.markup;
-  if (all || document.activeElement !== $('#r995')) $('#r995').value = Math.round(S.rate);
+  $('#r995').textContent = inr(S.rate);
   if (all || document.activeElement !== $('#r24')) $('#r24').value = Math.round(S.rate * 0.999 / 0.995);
   $('#markup').value = S.markup;
   $('#markup-out').textContent = `×${S.markup.toFixed(2)} · ${Math.round((S.markup - 1) * 100)}% on cost`;
   $('#whatif').innerHTML = `14K gold today: <b>${inr(S.rate * 59.5 / 99.5)}</b> a gram · 22K: <b>${inr(S.rate * 92 / 99.5)}</b> a gram.<br>
-    <span class="small">${changed ? '<b>Trying out other figures.</b> ' : ''}The workbook says ${inr(s.rate995)} on
+    <span class="small">${changed ? '<b>Trying out other figures.</b> ' : ''}The workbook says 24K ${inr(s.rate995 * 0.999 / 0.995)} (99.5% bar ${inr(s.rate995)}) on
     ${dayTxt(s.rate_date)} and ×${(+s.markup).toFixed(2)}, ${s.registered ? 'GST-registered' : 'not GST-registered (no GST in the price)'}.
     Changes here are only for checking: nothing is saved.</span>`;
   $('#reset').hidden = !changed;
@@ -303,10 +298,18 @@ function sheetTable(t, cls = '') {
     </table></div>`;
 }
 
+// A column with the same text in every row (the vendor's name) says nothing row by row: leave it out.
+function dropSame(t, name) {
+  const i = t.head.indexOf(name);
+  if (i < 0 || new Set(t.rows.map(r => r[i].t)).size > 1) return t;
+  return { head: t.head.filter((_, j) => j !== i), notes: (t.notes || []).filter((_, j) => j !== i),
+    rows: t.rows.map(r => r.filter((_, j) => j !== i)) };
+}
+
 function renderVendor() {
-  const v = S.data.vendor;
+  const v = { ...S.data.vendor, table: dropSame(S.data.vendor.table, 'Vendor') };
   $('#vendor-app').innerHTML = `
-    <div class="section-h"><h2>Vendor and gold</h2><p>Our account with the maker: gold bought and used, bills, payments</p></div>
+    <div class="section-h"><h2>Vendor and gold</h2><p>Our account with ${esc(S.data.vendor.table.rows[0]?.[S.data.vendor.table.head.indexOf('Vendor')]?.t || 'the maker')}: gold bought and used, bills, payments</p></div>
     ${tiles(v.summary)}
     ${sheetTable(v.table, 'vendor')}
     <p class="small">Gold is counted in grams of pure (99.5%) gold bar, as the maker does. A yellow cell is still to fill in
