@@ -76,6 +76,12 @@ const seen = new IntersectionObserver(entries => entries.forEach(e => {
 const pic = (id, alt) => id ? `<img data-img="${esc(id)}" alt="${esc(alt)}">` : '';
 const hydrate = (root = document) => $$('img[data-img]:not([src])', root).forEach(i => seen.observe(i));
 
+// a wide picture (several designs side by side) gets a wide card, so none of it is cut off
+document.addEventListener('load', e => {
+  const i = e.target;
+  if (i.matches && i.matches('.dcard img') && i.naturalWidth > i.naturalHeight * 1.2) i.closest('.dcard').classList.add('wide');
+}, true);
+
 document.addEventListener('click', async e => {
   const z = e.target.closest('[data-full]');
   if (z) {                              // a picture or an "Open picture" link: show it big
@@ -283,7 +289,7 @@ function tile(p) {
 // A new design: its description in the workbook reads "kind · collection · "meaning" · new design (date), not in the shop yet,
 // not made yet. What it is. Size. Rough cost to make: about ₹… a pair, …"
 function newTile(p) {
-  const d = p.desc || '', m = d.match(/not made yet\. (.*?) Rough cost to make: about (₹[\d,]+)/);
+  const d = p.desc || '', m = d.match(/not made yet\. (.*?) Rough cost to make: about (₹[\d,]+(?:-[\d,]+)?)/);
   return `<article class="dcard"><button type="button" class="zoomer" data-full="${esc(p.img)}">${pic(p.img, p.name)}</button>
     <div><h3>${esc(p.name)}</h3><span class="small">${esc(p.id)} · ${esc(d.split(' · ')[0])}</span>
     ${m ? `<p class="rough"><b>about ${esc(m[2])}</b> to make</p><span class="small">${esc(m[1])}</span>` : ''}</div></article>`;
