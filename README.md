@@ -43,6 +43,9 @@ its own so a phone only fetches the pictures it shows). AES-256-GCM with a key f
 unchanged pictures keep their files from one publish to the next. The publish script finds the columns by their
 headings, so keep the headings' names when you edit the workbook.
 
+Excel shrinks a photo placed in a cell. To show a product's photo sharp when it is opened big, also keep it as
+`docs/photos/<Product ID>.jpg`: the site then uses that file instead of the one in the cell.
+
 Edit the workbook in Excel or NeatOffice (or through Excel's automation), not with a Python library: openpyxl drops
 the dropdown lists (product IDs, Yes / No) that Excel stores in its own format.
 

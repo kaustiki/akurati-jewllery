@@ -239,9 +239,10 @@ def products(wb, pics):
                 p['stones'].append(s)
         p['notes'] = {key: note_of(ws.cell(r, k[key])) for key in ('bar', 'labour_g', 'cad', 'igi', 'courier', 'touch')
                       if note_of(ws.cell(r, k[key]))}
+        big = next(iter(sorted((WORKBOOK.parent / 'photos').glob(f"{p['id']}.*"))), None)
         im = images.get((r, k['img']))
-        if im:
-            p['img'] = pics.add(im._data(), FULL)
+        if big or im:                            # Excel shrinks the photo in the cell: use docs/photos/<Product ID>.jpg if kept
+            p['img'] = pics.add(big or im._data(), FULL)
         if p['gross'] is not None and not isinstance(p['cost'], (int, float)):
             sys.exit(f"{p['id']}: no cost price saved in the workbook. Open it in Excel or NeatOffice, save, and publish again.")
         out.append(p)
