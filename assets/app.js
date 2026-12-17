@@ -147,6 +147,7 @@ function start() {
 // ---------------------------------------------------------------- tab 1: products
 const byId = id => S.data.products.find(p => p.id === id);
 const isMade = p => num(p.cost);
+const isNew = p => /not in the shop yet/.test(p.desc || '');     // a design we have only drawn: see newTile
 const karat = p => (p.touch === 59.5 ? '14K' : p.touch === 92 ? '22K' : `${p.touch}%`);
 
 // The price follows today's gold rate: the piece's cost with its gold at today's rate (what it would cost to make
@@ -162,7 +163,7 @@ function quote(p) {
 }
 
 function renderProducts() {
-  const all = S.data.products, made = all.filter(isMade), waiting = all.filter(p => !isMade(p));
+  const all = S.data.products, made = all.filter(isMade), waiting = all.filter(p => !isMade(p) && !isNew(p)), fresh = all.filter(p => !isMade(p) && isNew(p));
   const lo = Math.min(1.2, S.markup), hi = Math.max(2.5, S.markup);
   $('#app').innerHTML = `
   <section class="panel controls">
@@ -184,6 +185,8 @@ function renderProducts() {
   </section>
   <p class="stock" id="stock"></p>
   ${made.map(productCard).join('')}
+  ${fresh.length ? `<div class="section-h"><h2>New designs</h2><p>${fresh.length} designs, not in the shop yet. The costs are our own rough estimates, before the maker's quote.</p></div>
+  <div class="grid">${fresh.map(newTile).join('')}</div>` : ''}
   <div class="section-h"><h2>Not made yet</h2><p>${waiting.length} designs in the shop</p></div>
   <div class="grid">${waiting.map(tile).join('')}</div>
   <div class="foot-note"><span class="small">From the workbook saved ${esc(S.data.saved)}.</span>
@@ -277,6 +280,14 @@ function tile(p) {
 }
 
 // ---------------------------------------------------------------- tabs 2 and 3: the maker's account, sales
+// A new design: its description in the workbook reads "kind · collection · "meaning" · new design (date), not in the shop yet,
+// not made yet. What it is. Size. Rough cost to make: about ₹… a pair, …"
+function newTile(p) {
+  const d = p.desc || '', m = d.match(/not made yet\. (.*?) Rough cost to make: about (₹[\d,]+)/);
+  return `<article class="dcard"><button type="button" class="zoomer" data-full="${esc(p.img)}">${pic(p.img, p.name)}</button>
+    <div><h3>${esc(p.name)}</h3><span class="small">${esc(p.id)} · ${esc(d.split(' · ')[0])}</span>
+    ${m ? `<p class="rough"><b>about ${esc(m[2])}</b> to make</p><span class="small">${esc(m[1])}</span>` : ''}</div></article>`;
+}
 const tiles = list => `<div class="tiles">${list.map(([l, v]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
 
 function sheetTable(t, cls = '') {
